@@ -1,0 +1,24 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "codex-companion",
+  "displayName": "Codex Companion for Antigravity",
+  "version": "1.0.0",
+  "description": "Seven manual Antigravity commands for read-only code review, thread-resumable tasks, and background job management with the local OpenAI Codex CLI.",
+  "suggestedPrompts": [
+    "/codex-setup",
+    "/codex-review",
+    "/codex-adversarial-review 重点审计并发与权限风险"
+  ],
+  "license": "Apache-2.0",
+  "keywords": [
+    "codex",
+    "code-review",
+    "antigravity"
+  ],
+  "author": {
+    "name": "lvzichang",
+    "url": "https://github.com/lvzichang"
+  },
+  "homepage": "https://github.com/lvzichang/antigravity-codex-plugin",
+  "repository": "https://github.com/lvzichang/antigravity-codex-plugin"
+}

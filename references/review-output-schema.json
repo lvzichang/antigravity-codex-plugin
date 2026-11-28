@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CodexStructuredReview",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "summary", "findings", "next_steps"],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["approve", "needs-attention", "block"],
+      "description": "Overall review verdict: approve (no blocking/major issues), needs-attention (non-blocking defects or risks), block (must fix before merge/release). Any P0 finding requires block."
+    },
+    "summary": {
+      "type": "string",
+      "description": "Concise 2-4 sentence overall assessment of the reviewed changes."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["priority", "title", "file", "line", "body", "suggestion", "confidence"],
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": ["P0", "P1", "P2"]
+          },
+          "title": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string",
+            "description": "Repository-relative file path, or empty string if architectural/global."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "1-based line number, or 0 if not tied to a single line."
+          },
+          "body": {
+            "type": "string",
+            "description": "Concrete explanation of the defect, flawed assumption, or trigger path."
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "Minimal, actionable fix or mitigation."
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "next_steps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Concrete verification checks or follow-up actions recommended before merge."
+    }
+  }
+}
