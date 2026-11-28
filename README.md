@@ -1,63 +1,71 @@
 # antigravity-codex-plugin
 
-在 Antigravity 中调用本机 OpenAI Codex CLI，审查当前项目的改动、续接排障任务，或把耗时任务放到后台。插件提供 7 个手动斜杠命令，使用 `codex exec` 和 `codex exec resume`。本项目是社区适配，命令设计参考 [OpenAI 的 Claude Code 插件](https://github.com/openai/codex-plugin-cc)。当前版本的功能见下表。
+**English** · [简体中文](README.zh-CN.md)
 
-## 安装到当前用户
+Use your local OpenAI Codex CLI from Antigravity to review changes, resume a troubleshooting session, or run a job in the background. This community plugin provides seven manual slash commands backed by `codex exec` and `codex exec resume`. The command design draws on [OpenAI’s Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc).
 
-准备好 Antigravity、Git、Node.js 18.18 或更高版本，以及已登录的 Codex CLI。若尚未安装 Codex，先运行 `npm install -g @openai/codex` 和 `codex login`。终端应能运行 `agy plugin --help`。[Antigravity CLI 安装说明](https://github.com/google-antigravity/antigravity-cli#installation)
+## Install for your user account
 
-从 GitHub 安装到当前用户，然后检查宿主识别到的命令：
+You need Antigravity with `agy plugin --help` available, Git, Node.js 18.18 or later, and a signed-in Codex CLI. To set up Codex, run `npm install -g @openai/codex`, then `codex login`. [Antigravity CLI installation guide](https://github.com/google-antigravity/antigravity-cli#installation)
+
+Install the plugin from GitHub and list the commands Antigravity discovered.
 
 ```sh
 agy plugin install https://github.com/lvzichang/antigravity-codex-plugin
 agy plugin list --json
 ```
 
-插件 ID 为 `codex-companion`。安装后在列表中应能看到下面的 7 个技能。打开任意目标项目，在 Antigravity 新会话中运行 `/codex-setup` 检查本机 CLI、登录状态和当前仓库范围。日常使用只需安装一次，插件位于 `~/.gemini/config/plugins/codex-companion/`。[Google 插件管理文档](https://antigravity.google/docs/plugins)
+Look for `codex-companion` and the seven skills listed below. Open a project in a new Antigravity session and run `/codex-setup` to check the CLI, sign-in status, and review scope. The user installation at `~/.gemini/config/plugins/codex-companion/` is shared across projects. [Antigravity plugin management](https://antigravity.google/docs/plugins)
 
-## 命令
+## Commands
 
-| 命令 | 用途 |
+| Command | What it does |
 | --- | --- |
-| `/codex-setup` | 检查依赖和登录态。仅评估 Git 变更可传 `--git-only`。 |
-| `/codex-review` | 只读审查工作区或分支差异，返回结论、文件位置和优先级。 |
-| `/codex-adversarial-review` | 只读审查指定风险，可用 `--focus` 提供关注点。 |
-| `/codex-rescue` | 委派排障任务，用 `--resume` 续接本仓库线程。默认只读，显式传入 `--write` 允许修改工作区。 |
-| `/codex-status` | 列出当前仓库的后台任务，或按任务 ID 查看进度。 |
-| `/codex-result` | 读取指定任务的完整结果，或当前仓库最近完成的有效结果。 |
-| `/codex-cancel` | 按任务 ID 取消后台任务。 |
+| `/codex-setup` | Check dependencies and sign-in status. Pass `--git-only` to check the scope of Git changes on its own. |
+| `/codex-review` | Review working-tree or branch changes in read-only mode. Findings include file locations and priorities. |
+| `/codex-adversarial-review` | Review a specific risk in read-only mode. Use `--focus` to say what to examine. |
+| `/codex-rescue` | Delegate a troubleshooting task. Use `--resume` to continue this repository’s thread. The default is read-only. Pass `--write` to allow workspace edits. |
+| `/codex-status` | List background jobs for the current repository or check progress by job ID. |
+| `/codex-result` | Read a job’s full result by ID, or get the latest valid completed result for the current repository. |
+| `/codex-cancel` | Cancel a background job by ID. |
 
-例如，在有未提交改动的项目中运行 `/codex-review --background`，再用 `/codex-status` 和 `/codex-result` 跟进。任务日志、提示词、结果和线程记录存储在用户自己的 `CODEX_HOME`（默认 `~/.codex`）下。升级沿用既有的 `antigravity-codex-companion/` 状态目录。命令参数、清理历史与权限说明见[工作流参考](references/workflows.md)。
+To review uncommitted changes while you keep working, run `/codex-review --background`, check progress with `/codex-status`, then read the findings with `/codex-result`.
 
-## 开发与工作区调试
+## What a review can read
 
-插件源码由本仓库维护。调试脚本时，可以从本仓库直接针对另一个 Git 工作区运行：
+Working-tree reviews cover staged changes, unstaged changes, and untracked files visible to Git. Check `git status --short --untracked-files=all` before reviewing a project that uses local credentials. Ignore local secret files before they are tracked. Codex can send the content it reads to your configured model provider.
+
+The plugin stores background job prompts, event logs, results, and thread records under `CODEX_HOME` (default `~/.codex`), in the existing `antigravity-codex-companion/` directory. These files can contain source code or sensitive text from a task. The workflow reference covers retention, cleanup, permissions, and command options. [Workflow reference (Chinese)](references/workflows.md)
+
+## Develop and debug
+
+From a checkout of this plugin, point the entry script at a test repository.
 
 ```sh
 node scripts/codex-companion.mjs setup --git-only --cd /path/to/test-project
 ```
 
-调试 Antigravity 的工作区发现机制时，使用独立测试项目。从该项目根目录，将本仓库的测试版本检出到 `.agents/plugins/codex-companion/`；若机器已全局安装同名版本，使用干净的测试用户配置，以便确认命令来自调试副本。可这样创建调试副本：
+To test workspace discovery, run the following command from the root of a separate test project. If you already have a user installation with the same ID, use a clean test profile so you can tell which copy provides the commands.
 
 ```sh
 git clone https://github.com/lvzichang/antigravity-codex-plugin .agents/plugins/codex-companion
 ```
 
-从旧的 `.agents/plugins/antigravity-codex/` 迁移时，先确认用户级安装已列出全部命令，再将旧副本移出项目的插件发现目录。卸载用户级插件可运行 `agy plugin uninstall codex-companion`。
+When migrating from `.agents/plugins/antigravity-codex/`, confirm that the user installation lists all seven commands before moving the old copy out of the project’s plugin discovery directory. To uninstall the user copy, run `agy plugin uninstall codex-companion`.
 
-## 验证
+## Verify
 
-在插件仓库根目录运行：
+Run the regression suite and validate the manifest from the root of the plugin repository.
 
 ```sh
 node --test tests/companion.test.mjs
 agy plugin validate --strict .
 ```
 
-安装后运行 `node tests/verify-install.mjs`，它通过宿主的插件列表核对 7 个技能，并使用安装目录里的脚本在临时 Git 项目中执行预检。回归测试使用临时用户状态和 CLI fixture，无需 Codex 账号或模型调用。GitHub Actions 在 Linux、macOS 和 Windows 执行回归，另在 Linux 上验证实际安装。
+After installation, run `node tests/verify-install.mjs`. It checks that Antigravity lists all seven skills and runs the installed script against a temporary Git project. The regression suite uses temporary user state and a fixture CLI and runs without a Codex account or model calls. GitHub Actions runs it on Linux, macOS, and Windows and tests plugin installation on Linux.
 
-运行入口是 `scripts/codex-companion.mjs`。辅助脚本包括 `codex-launch.mjs`、`event-log.mjs` 和 `review-snapshot.mjs`。回归用例位于 `tests/companion.test.mjs`，模拟 CLI 位于 `tests/fixtures/codex.cjs`。
+The entry point is `scripts/codex-companion.mjs`. It uses `codex-launch.mjs`, `event-log.mjs`, and `review-snapshot.mjs`. Regression tests live in `tests/companion.test.mjs` and use the fixture in `tests/fixtures/codex.cjs`.
 
-## 许可证
+## License
 
-本项目采用 [Apache License 2.0](LICENSE)。
+[Apache License 2.0](LICENSE)
