@@ -1,7 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 
 // 快照使用自己的 Git 索引；调用方的 GIT_DIR 等变量不能把命令重定向回原仓库。
 export function snapshotGitEnv(env) {
@@ -12,7 +11,7 @@ export function snapshotGitEnv(env) {
 }
 
 function git(cwd, args, env, optional = false) {
-  const run = spawnSync('git', ['-c', 'core.hooksPath=' + os.devNull, ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
+  const run = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env, encoding: 'utf8', windowsHide: true });
   if (run.error) throw run.error;
   if (run.status === 0) return run.stdout.trim();
   if (optional && run.status === 1) return '';

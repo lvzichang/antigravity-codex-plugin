@@ -21,13 +21,15 @@ function sandbox(t) {
   const fake = path.join(dir, 'test codex.cjs');
   fs.copyFileSync(fixture, fake);
   fs.chmodSync(fake, 0o700);
+  const gitConfig = path.join(dir, 'gitconfig');
+  fs.writeFileSync(gitConfig, '');
   const env = {
     ...process.env,
     CODEX_BIN: fake,
     CODEX_HOME: path.join(dir, 'profile'),
     TEST_CALL_FILE: path.join(dir, 'call.json'),
     TEST_OUTPUT: JSON.stringify(report),
-    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_GLOBAL: gitConfig,
     GIT_CONFIG_NOSYSTEM: '1',
   };
   function git(...args) {
