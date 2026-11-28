@@ -733,7 +733,10 @@ test('Windows 仅从工作区外的绝对安装路径发现 Codex，识别 npm �
   fs.writeFileSync(local, '');
   fs.writeFileSync(installed, '');
   const blocked = ['', '.', 'relative-bin', ctx.repo, alias].join(path.delimiter);
-  assert.equal(findWindowsCodex({ PATH: blocked }, ctx.repo), '');
+  for (const root of [ctx.repo, alias]) {
+    assert.equal(findWindowsCodex({ PATH: blocked }, root), '');
+    assert.equal(findWindowsCodex({ PATH: '', CODEX_BIN: local }, root), '');
+  }
   const env = { PATH: blocked + path.delimiter + binDir };
   assert.equal(findWindowsCodex(env, ctx.repo), fs.realpathSync.native(installed));
   for (const override of ['codex.exe', local, path.join(alias, 'codex.exe')]) {

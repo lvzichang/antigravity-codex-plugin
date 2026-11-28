@@ -4,11 +4,14 @@ import { isWithin } from './local-paths.mjs';
 
 // 仅检查明确的安装路径。Windows 的当前目录不参与自动发现。
 export function findWindowsCodex(env, repoRoot) {
+  // Windows 临时目录可能使用 8.3 短名称，候选文件和仓库根必须按同一规则展开。
+  const realRoot = fs.realpathSync.native(repoRoot);
   function trustedFile(file) {
     if (!path.isAbsolute(file) || isWithin(repoRoot, file)) return '';
     if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return '';
+    if (isWithin(realRoot, fs.realpathSync.native(path.dirname(file)))) return '';
     const real = fs.realpathSync.native(file);
-    return isWithin(repoRoot, real) ? '' : real;
+    return isWithin(realRoot, real) ? '' : real;
   }
   function resolveEntry(file) {
     const candidate = trustedFile(file);
