@@ -2,71 +2,148 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Use your local OpenAI Codex CLI from Antigravity to review changes, resume a troubleshooting session, or run a job in the background. This community plugin provides seven manual slash commands backed by `codex exec` and `codex exec resume`. The command design draws on [OpenAI’s Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc).
+[![CI](https://github.com/lvzichang/antigravity-codex-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/lvzichang/antigravity-codex-plugin/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D18.18-brightgreen.svg)](https://nodejs.org/)
 
-## Install for your user account
+Bring your local **OpenAI Codex CLI** into **Google Antigravity** as a second brain for independent code reviews, adversarial audits, and tricky debugging.
 
-You need Antigravity with `agy plugin --help` available, Git, Node.js 18.18 or later, and a signed-in Codex CLI. To set up Codex, run `npm install -g @openai/codex`, then `codex login`. [Antigravity CLI installation guide](https://github.com/google-antigravity/antigravity-cli#installation)
+Inspired by [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc), this community plugin adds 7 explicit slash commands backed by `codex exec` and `codex exec resume` — zero npm dependencies, works on macOS, Linux, and Windows.
 
-Install the plugin from GitHub and list the commands Antigravity discovered.
+## Why use it?
+
+- **Read-only by default** — Reviews never edit your files, giving you an unbiased second opinion with a clear verdict (`approve` / `needs-attention` / `block`) and `P0`–`P2` findings.
+- **Background jobs without conflicts** — Run heavy reviews in the background with `--background`. Working-tree reviews snapshot your changes at submission time, so you can keep editing safely.
+- **Resumable troubleshooting** — Hand off hard bugs via `/codex-rescue`, continue the same thread per repo with `--resume`, and only allow edits when you explicitly pass `--write`.
+- **Manual-only commands** — Commands only run when you type them; nothing auto-triggers behind your back.
+
+## Quick Start
+
+### 1. Prerequisites
+
+- [Google Antigravity](https://antigravity.google/docs/plugins) (with `agy` CLI — [install guide](https://github.com/google-antigravity/antigravity-cli#installation))
+- **Git** and **Node.js 18.18+**
+- **OpenAI Codex CLI** installed and signed in:
+
+```sh
+npm install -g @openai/codex
+codex login
+```
+
+### 2. Install
 
 ```sh
 agy plugin install https://github.com/lvzichang/antigravity-codex-plugin
-agy plugin list --json
 ```
 
-Look for `codex-companion` and the seven skills listed below. Open a project in a new Antigravity session and run `/codex-setup` to check the CLI, sign-in status, and review scope. The user installation at `~/.gemini/config/plugins/codex-companion/` is shared across projects. [Antigravity plugin management](https://antigravity.google/docs/plugins)
+- **Update:** Re-run the exact same `agy plugin install` command.
+- **Uninstall:** `agy plugin uninstall codex-companion`
+
+<details>
+<summary>Don't have the <code>agy</code> CLI? Install manually</summary>
+
+Clone directly into Antigravity's global plugins directory:
+
+```sh
+git clone https://github.com/lvzichang/antigravity-codex-plugin ~/.gemini/config/plugins/codex-companion
+```
+
+</details>
+
+### 3. Verify in Antigravity
+
+Open any project in a new Antigravity session and run:
+
+```text
+/codex-setup
+```
+
+This checks your Node.js version, Codex CLI login state, current Git diff scope, and any resumable rescue thread.
+
+## Everyday Usage
+
+```text
+# Review uncommitted changes (staged, unstaged, and untracked)
+/codex-review
+
+# Review your branch against main
+/codex-review --base main
+
+# Challenge a specific risk area (security, concurrency, edge cases)
+/codex-adversarial-review --focus "check auth boundaries and race conditions"
+
+# Run a large review in the background while you keep coding
+/codex-review --background
+/codex-status
+/codex-result
+
+# Hand off a tricky bug (read-only first, then resume with write access)
+/codex-rescue "why does token refresh fail under concurrent requests?"
+/codex-rescue --resume --write "apply the fix and add a regression test"
+```
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `/codex-setup` | Check dependencies and sign-in status. Pass `--git-only` to check the scope of Git changes on its own. |
-| `/codex-review` | Review working-tree or branch changes in read-only mode. Findings include file locations and priorities. |
-| `/codex-adversarial-review` | Review a specific risk in read-only mode. Use `--focus` to say what to examine. |
-| `/codex-rescue` | Delegate a troubleshooting task. Use `--resume` to continue this repository’s thread. The default is read-only. Pass `--write` to allow workspace edits. |
-| `/codex-status` | List background jobs for the current repository or check progress by job ID. |
-| `/codex-result` | Read a job’s full result by ID, or get the latest valid completed result for the current repository. |
-| `/codex-cancel` | Cancel a background job by ID. |
+| Command | Purpose | Common Flags |
+| --- | --- | --- |
+| `/codex-setup` | Check environment, Codex login, and repo scope | `--git-only`, `--scope`, `--base` |
+| `/codex-review` | Standard read-only code review with `P0`–`P2` findings | `--base <ref>`, `--background`, `--effort`, `--json` |
+| `/codex-adversarial-review` | Skeptical audit targeting design flaws and edge cases | `--focus "<area>"`, `--base <ref>`, `--background`, `--effort` |
+| `/codex-rescue` | Delegate debugging or fixes (read-only by default) | `--resume`, `--fresh`, `--write`, `--background`, `--effort` |
+| `/codex-status` | List recent background jobs or inspect one by ID | `<jobId>`, `--all` |
+| `/codex-result` | Show the full output of a completed job (or latest) | `[jobId]` |
+| `/codex-cancel` | Stop a running background job | `<jobId>` |
 
-To review uncommitted changes while you keep working, run `/codex-review --background`, check progress with `/codex-status`, then read the findings with `/codex-result`.
+> **Note:** Built-in review prompts, CLI diagnostics, and the full flag reference ([references/workflows.md](references/workflows.md)) are currently in Simplified Chinese.
 
-## What a review can read
+## Privacy & Local State
 
-Working-tree reviews cover staged changes, unstaged changes, and untracked files visible to Git. Check `git status --short --untracked-files=all` before reviewing a project that uses local credentials. Ignore local secret files before they are tracked. Codex can send the content it reads to your configured model provider.
+- **What Codex can see:** Working-tree reviews include staged, unstaged, and untracked files visible to Git, and Codex sends read content to your configured model provider. Make sure local secrets are in `.gitignore` (check with `git status --short --untracked-files=all`).
+- **Where job data lives:** Prompts, logs, results, and per-repo thread IDs are stored under `${CODEX_HOME:-~/.codex}/antigravity-codex-companion/` (POSIX mode `0700`/`0600`) — your repository stays clean. Clean up old jobs anytime with `prune` (see [references/workflows.md](references/workflows.md)).
 
-Reviews require the repository and `CODEX_HOME` to be in separate directories, with neither containing the other. Background snapshots store external links as target text. The rescue command passes the task through standard input.
+## Development & Testing
 
-The plugin stores background job prompts, event logs, results, and thread records under `CODEX_HOME` (default `~/.codex`), in the existing `antigravity-codex-companion/` directory. These files can contain source code or sensitive text from a task. The workflow reference covers retention, cleanup, permissions, and command options. [Workflow reference (Chinese)](references/workflows.md)
+<details>
+<summary>Run tests, validate the plugin, or debug locally</summary>
 
-## Develop and debug
+### Run tests & manifest validation
 
-From a checkout of this plugin, point the entry script at a test repository.
-
-```sh
-node scripts/codex-companion.mjs setup --git-only --cd /path/to/test-project
-```
-
-To test workspace discovery, run the following command from the root of a separate test project. If you already have a user installation with the same ID, use a clean test profile so you can tell which copy provides the commands.
-
-```sh
-git clone https://github.com/lvzichang/antigravity-codex-plugin .agents/plugins/codex-companion
-```
-
-When migrating from `.agents/plugins/antigravity-codex/`, confirm that the user installation lists all seven commands before moving the old copy out of the project’s plugin discovery directory. To uninstall the user copy, run `agy plugin uninstall codex-companion`.
-
-## Verify
-
-Run the regression suite and validate the manifest from the root of the plugin repository.
+Tests run offline against temporary state and a mock CLI fixture — no Codex account or API calls required.
 
 ```sh
 node --test tests/companion.test.mjs
 agy plugin validate --strict .
 ```
 
-After installation, run `node tests/verify-install.mjs`. It checks that Antigravity lists all seven skills and runs the installed script against a temporary Git project. The regression suite uses temporary user state and a fixture CLI and runs without a Codex account or model calls. GitHub Actions runs it on Linux, macOS, and Windows and tests plugin installation on Linux.
+After installing the plugin, verify the real user installation end-to-end:
 
-The entry point is `scripts/codex-companion.mjs`. It uses `codex-launch.mjs`, `event-log.mjs`, `local-paths.mjs`, and `review-snapshot.mjs`. Regression tests live in `tests/companion.test.mjs` and use the fixture in `tests/fixtures/codex.cjs`.
+```sh
+node tests/verify-install.mjs
+```
+
+### Debug against another project
+
+```sh
+# Point the entry script directly at any target repo
+node scripts/codex-companion.mjs setup --git-only --cd /path/to/test-project
+
+# Or test workspace-level plugin discovery inside a separate repo
+git clone https://github.com/lvzichang/antigravity-codex-plugin .agents/plugins/codex-companion
+```
+
+### Repository layout
+
+- `plugin.json` — Plugin manifest (`codex-companion`)
+- `skills/` — 7 manual-only Antigravity slash command skills
+- `scripts/codex-companion.mjs` — Main CLI & background worker entry point
+- `scripts/codex-launch.mjs` — Cross-platform Codex launcher & process-tree helpers
+- `scripts/event-log.mjs` — Bounded two-segment event log writer
+- `scripts/local-paths.mjs` — Cross-platform path containment and canonical path helpers
+- `scripts/review-snapshot.mjs` — Isolated Git working-tree snapshot builder for background reviews
+- `references/` — Structured review JSON schema and full workflow docs
+- `tests/companion.test.mjs` & `tests/fixtures/codex.cjs` — Regression suite and mock Codex CLI
+
+</details>
 
 ## License
 
