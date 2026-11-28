@@ -1,4 +1,5 @@
-import { buildCodexSpawnSpec, taskkillArgs } from '../scripts/codex-launch.mjs';
+import { buildCodexSpawnSpec, findWindowsCodex, taskkillArgs } from '../scripts/codex-launch.mjs';
+import { copyReviewTree } from '../scripts/review-snapshot.mjs';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -39,17 +40,18 @@ function sandbox(t) {
   }
   git('init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(repo, 'example.txt'), 'example\n');
-  function run(...args) {
-    const r = spawnSync(process.execPath, [script, ...args], { cwd: repo, env, encoding: 'utf8', timeout: 15000 });
+  function runWithInput(input, ...args) {
+    const r = spawnSync(process.execPath, [script, ...args], { cwd: repo, env, input, encoding: 'utf8', timeout: 15000 });
     if (r.error) throw r.error;
     return r;
   }
+  const run = (...args) => runWithInput(undefined, ...args);
   function json(...args) {
     const r = run(...args);
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   }
-  return { dir, repo, env, git, run, json, jobs: path.join(env.CODEX_HOME, 'antigravity-codex-companion', 'jobs') };
+  return { dir, repo, env, git, run, runWithInput, json, jobs: path.join(env.CODEX_HOME, 'antigravity-codex-companion', 'jobs') };
 }
 
 async function until(get) {
@@ -718,4 +720,145 @@ test('Windows 取消给 worker 留出子进程升级信号和保存终态的时�
   assert.equal(cancel.status, 0, cancel.stderr);
   assert.match(cancel.stdout, /已取消/);
   assert.ok(fs.existsSync(path.join(dir, 'cancel.requested')));
+});
+
+test('Windows 仅从工作区外的绝对安装路径发现 Codex，识别 npm 入口并拒绝目录别名', async (t) => {
+  const ctx = sandbox(t);
+  const binDir = ctx.repo + '-tools';
+  const alias = path.join(ctx.dir, 'workspace-alias');
+  fs.mkdirSync(binDir);
+  fs.symlinkSync(ctx.repo, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const local = path.join(ctx.repo, 'codex.exe');
+  const installed = path.join(binDir, 'codex.exe');
+  fs.writeFileSync(local, '');
+  fs.writeFileSync(installed, '');
+  const blocked = ['', '.', 'relative-bin', ctx.repo, alias].join(path.delimiter);
+  assert.equal(findWindowsCodex({ PATH: blocked }, ctx.repo), '');
+  const env = { PATH: blocked + path.delimiter + binDir };
+  assert.equal(findWindowsCodex(env, ctx.repo), fs.realpathSync.native(installed));
+  for (const override of ['codex.exe', local, path.join(alias, 'codex.exe')]) {
+    assert.equal(findWindowsCodex({ ...env, CODEX_BIN: override }, ctx.repo), '');
+  }
+  assert.equal(findWindowsCodex({ PATH: '', CODEX_BIN: installed }, ctx.repo), fs.realpathSync.native(installed));
+  fs.unlinkSync(installed);
+  const entry = path.join(binDir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.copyFileSync(fixture, entry);
+  fs.writeFileSync(path.join(binDir, 'codex.cmd'), '');
+  assert.equal(findWindowsCodex(env, ctx.repo), fs.realpathSync.native(entry));
+  if (process.platform === 'win32') {
+    delete ctx.env.CODEX_BIN;
+    ctx.env.PATH = env.PATH + path.delimiter + process.env.PATH;
+    assert.equal(ctx.json('setup').codex.bin, fs.realpathSync.native(entry));
+    assert.deepEqual(ctx.json('review', '--wait', '--json'), report);
+    const job = ctx.json('adversarial-review', '--background', '--json');
+    assert.equal((await finished(ctx, job.jobId)).status, 'completed');
+    assert.deepEqual(ctx.json('result', job.jobId), report);
+  }
+});
+
+test('审查在调用模型和创建快照前拒绝重叠的 CODEX_HOME，兼容目录别名和待创建目录', (t) => {
+  const ctx = sandbox(t);
+  const profile = path.join(ctx.repo, 'local-profile');
+  fs.mkdirSync(profile);
+  fs.writeFileSync(path.join(profile, 'auth.json'), '{}');
+  const alias = path.join(ctx.dir, 'repo-alias');
+  fs.symlinkSync(ctx.repo, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  for (const [command, mode, scope, home] of [
+    ['review', '--wait', 'working-tree', profile],
+    ['adversarial-review', '--background', 'working-tree', path.join(alias, 'local-profile')],
+    ['review', '--background', 'branch', path.join(alias, 'future', 'profile')],
+    ['adversarial-review', '--wait', 'branch', ctx.dir],
+    ['review', '--wait', 'auto', ctx.repo],
+  ]) {
+    ctx.env.CODEX_HOME = home;
+    const r = ctx.run(command, mode, '--scope', scope);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /CODEX_HOME.*重叠/);
+    assert.ok(!fs.existsSync(ctx.env.TEST_CALL_FILE));
+    assert.ok(!fs.existsSync(path.join(home, 'antigravity-codex-companion')));
+  }
+  assert.ok(!fs.existsSync(path.join(alias, 'future')));
+  ctx.env.CODEX_HOME = ctx.repo + '-profile';
+  assert.deepEqual(ctx.json('review', '--json'), report);
+});
+
+test('后台工作区快照保留外部链接的 Git 目标文本，普通内部相对链接仍可在快照内读取', async (t) => {
+  const ctx = sandbox(t);
+  const outside = path.join(ctx.dir, 'outside');
+  const external = path.join(ctx.repo, 'external-link');
+  fs.mkdirSync(outside);
+  const windows = process.platform === 'win32';
+  fs.symlinkSync(outside, external, windows ? 'junction' : 'dir');
+  const target = fs.readlinkSync(external, { encoding: 'buffer' });
+  // 显式暂存链接字节，让 Windows 上没有符号链接创建权限的账户也能验证 Git 表示。
+  const hash = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: ctx.repo, input: target, encoding: 'utf8' });
+  assert.equal(hash.status, 0, hash.stderr);
+  ctx.git('update-index', '--add', '--cacheinfo', '120000,' + hash.stdout.trim() + ',external-link');
+  if (!windows) {
+    fs.symlinkSync('../outside', path.join(ctx.repo, 'relative-out'));
+    fs.symlinkSync('./example.txt', path.join(ctx.repo, 'inside'));
+    fs.symlinkSync('external-link', path.join(ctx.repo, 'chain'));
+  }
+  const snapshot = path.join(ctx.dir, 'snapshot');
+  await copyReviewTree(ctx.repo, snapshot, [], ctx.env);
+  const copy = path.join(snapshot, 'external-link');
+  assert.ok(fs.lstatSync(copy).isFile());
+  assert.deepEqual(fs.readFileSync(copy), target);
+  assert.equal(ctx.git('-C', snapshot, 'diff', '--name-only', '--', 'external-link'), '');
+  if (!windows) {
+    assert.ok(fs.lstatSync(path.join(snapshot, 'relative-out')).isFile());
+    assert.equal(fs.readFileSync(path.join(snapshot, 'relative-out'), 'utf8'), '../outside');
+    assert.deepEqual(fs.readFileSync(path.join(snapshot, 'chain')), target);
+    assert.equal(fs.readFileSync(path.join(snapshot, 'inside'), 'utf8'), 'example\n');
+  }
+});
+
+test('setup 仅公布线程 ID 和时间，前后台 rescue 停止保存提示预览并兼容旧状态', async (t) => {
+  const ctx = sandbox(t);
+  const root = path.dirname(ctx.jobs);
+  const repos = path.join(root, 'repos');
+  const note = 'fixture private note';
+  const old = { lastRescueThreadId: 'legacy-thread', updatedAt: '2020-01-01T00:00:00Z' };
+  fs.mkdirSync(repos, { recursive: true });
+  fs.writeFileSync(path.join(root, 'state.json'), JSON.stringify({ repos: { [ctx.repo]: { ...old, lastPromptPreview: note } } }));
+  assert.deepEqual(ctx.json('setup').repository.lastRescueThread, old);
+  assert.equal(ctx.run('rescue', '--resume', '--prompt', note).status, 0);
+  assert.ok(JSON.parse(fs.readFileSync(ctx.env.TEST_CALL_FILE)).args.includes(old.lastRescueThreadId));
+  const [name] = fs.readdirSync(repos);
+  const file = path.join(repos, name);
+  const fresh = JSON.parse(fs.readFileSync(file));
+  assert.equal(fresh.lastPromptPreview, undefined);
+  fs.writeFileSync(file, JSON.stringify({ ...fresh, lastPromptPreview: note, extra: note }));
+  assert.deepEqual(ctx.json('setup').repository.lastRescueThread, {
+    lastRescueThreadId: fresh.lastRescueThreadId, updatedAt: fresh.updatedAt,
+  });
+  const job = ctx.json('rescue', '--resume', '--background', '--prompt', note);
+  assert.equal((await finished(ctx, job.jobId)).status, 'completed');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(note));
+});
+
+test('rescue 通过标准输入原样传递多行任务，拒绝空输入和冲突参数', async (t) => {
+  const ctx = sandbox(t);
+  const note = '--focus 模拟任务\n\n- 检查 "空格" 与字符 $\n';
+  for (const [input, args] of [
+    ['', ['rescue']], [' \n', ['rescue']], [note, ['review']],
+    [note, ['rescue', '-p', 'other']], [note, ['rescue', 'other']],
+  ]) {
+    const r = ctx.runWithInput(input, ...args, '--prompt-stdin');
+    assert.equal(r.status, 1);
+    assert.ok(!fs.existsSync(ctx.env.TEST_CALL_FILE));
+    assert.ok(!fs.existsSync(ctx.jobs));
+  }
+  for (const mode of ['--wait', '--background']) {
+    const r = ctx.runWithInput(note, 'rescue', mode, '--prompt-stdin');
+    assert.equal(r.status, 0, r.stderr);
+    if (mode === '--background') assert.equal((await finished(ctx, JSON.parse(r.stdout).jobId)).status, 'completed');
+    const call = JSON.parse(fs.readFileSync(ctx.env.TEST_CALL_FILE));
+    assert.equal(call.prompt, note);
+    assert.ok(!call.args.join(' ').includes('模拟任务'));
+  }
+  const skill = fs.readFileSync(new URL('../skills/codex-rescue/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /--prompt-stdin/);
+  assert.doesNotMatch(skill, /--prompt(?:\s|=)/);
 });

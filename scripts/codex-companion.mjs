@@ -10,7 +10,8 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { buildCodexSpawnSpec, taskkillArgs } from './codex-launch.mjs';
+import { buildCodexSpawnSpec, findWindowsCodex, taskkillArgs } from './codex-launch.mjs';
+import { canonicalLocation, isWithin } from './local-paths.mjs';
 import { eventLogWriter } from './event-log.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -365,13 +366,14 @@ function buildEnv() {
   const current = process.env.PATH || process.env.Path || '';
   const merged = [...new Set([...current.split(path.delimiter), ...extraPaths].filter(Boolean))].join(path.delimiter);
   const env = { ...process.env, PATH: merged, CODEX_HOME };
-  if (env.CODEX_BIN && fs.existsSync(env.CODEX_BIN)) env.CODEX_BIN = path.resolve(env.CODEX_BIN);
+  if (!isWin && env.CODEX_BIN && fs.existsSync(env.CODEX_BIN)) env.CODEX_BIN = path.resolve(env.CODEX_BIN);
   if (isWin) env.Path = merged;
   return env;
 }
 
 function spawnCodex(codexBin, args, options = {}) {
-  const spec = buildCodexSpawnSpec(codexBin, args);
+  if (process.platform === 'win32' && !codexBin) throw new Error('找不到可信的 Codex 入口，请检查安装或设置 CODEX_BIN 的绝对路径');
+  const spec = buildCodexSpawnSpec(codexBin || 'codex', args);
   return spawn(spec.command, spec.args, { windowsHide: true, ...options });
 }
 
@@ -392,33 +394,9 @@ function probeCodex(codexBin, args, env) {
   return { errorCode, error: `codex ${args.join(' ')} (${errorCode}): ${res.error?.message || output || '探测失败'}` };
 }
 
-function resolveCodexBin(env = buildEnv()) {
-  if (env.CODEX_BIN && fs.existsSync(env.CODEX_BIN)) {
-    return env.CODEX_BIN;
-  }
-
-  const isWin = process.platform === 'win32';
-  if (isWin) {
-    const whereRes = spawnSync('where', ['codex'], { env, encoding: 'utf8', windowsHide: true });
-    if (!whereRes.error && whereRes.status === 0 && whereRes.stdout.trim()) {
-      const candidates = whereRes.stdout
-        .trim()
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-      const preferred =
-        candidates.find((p) => /\.exe$/i.test(p) && fs.existsSync(p)) ||
-        candidates.find((p) => /\.(cmd|bat)$/i.test(p) && fs.existsSync(p)) ||
-        candidates.find((p) => fs.existsSync(p));
-      if (preferred) return preferred;
-    }
-    const npmBin = process.env.APPDATA ? path.join(process.env.APPDATA, 'npm') : '';
-    const winFallbacks = npmBin
-      ? [path.join(npmBin, 'codex.exe'), path.join(npmBin, 'codex.cmd'), path.join(npmBin, 'codex.ps1')]
-      : [];
-    return winFallbacks.find((p) => fs.existsSync(p)) || '';
-  }
-
+function resolveCodexBin(env, repoRoot) {
+  if (process.platform === 'win32') return findWindowsCodex(env, repoRoot);
+  if (env.CODEX_BIN && fs.existsSync(env.CODEX_BIN)) return env.CODEX_BIN;
   const whichRes = spawnSync('which', ['codex'], { env, encoding: 'utf8', windowsHide: true });
   if (!whichRes.error && whichRes.status === 0 && whichRes.stdout.trim()) {
     return whichRes.stdout.trim();
@@ -467,7 +445,7 @@ function getRepoState(repoRoot) {
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0] || null;
 }
 
-function saveRepoThread(repoRoot, threadId, summary = '') {
+function saveRepoThread(repoRoot, threadId) {
   if (!threadId) return;
   ensureStateDirs();
   const normalized = normalizeRepoPath(repoRoot);
@@ -477,7 +455,6 @@ function saveRepoThread(repoRoot, threadId, summary = '') {
     canonicalPath: true,
     lastRescueThreadId: threadId,
     updatedAt: new Date().toISOString(),
-    lastPromptPreview: summary.slice(0, 120),
   });
 }
 
@@ -515,7 +492,7 @@ function parseArgs(argv) {
   const switches = new Map([
     ['--wait', 'wait'], ['--background', 'background'], ['-b', 'background'],
     ['--resume', 'resume'], ['--fresh', 'fresh'], ['--write', 'write'],
-    ['--git-only', 'gitOnly'], ['--apply', 'apply'], ['--json', 'json'], ['--all', 'all'],
+    ['--prompt-stdin', 'promptStdin'], ['--git-only', 'gitOnly'], ['--apply', 'apply'], ['--json', 'json'], ['--all', 'all'],
   ]);
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
@@ -582,6 +559,10 @@ function parseArgs(argv) {
   if (['review', 'adversarial-review'].includes(command) && !opts.focus && opts.positional.length > 0) {
     opts.focus = opts.positional.join(' ');
   }
+  if (opts.promptStdin && (command !== 'rescue' || opts.prompt || opts.positional.length)) {
+    console.error('错误: --prompt-stdin 仅适用于 rescue，且必须是唯一的任务文本来源');
+    process.exit(1);
+  }
   if (command === 'rescue' && !opts.prompt && opts.positional.length > 0) {
     opts.prompt = opts.positional.join(' ');
   }
@@ -596,7 +577,7 @@ function printHelp() {
   node codex-companion.mjs setup [--git-only] [--scope auto|working-tree|branch] [--base <ref>] [--cd <dir>]
   node codex-companion.mjs review [--scope auto|working-tree|branch] [--base <ref>] [--wait|--background] [--cd <dir>] [--model <m>] [--effort <level>] [--json] [--focus "<说明>"]
   node codex-companion.mjs adversarial-review [--scope auto|working-tree|branch] [--base <ref>] [--wait|--background] [--cd <dir>] [--model <m>] [--effort <level>] [--json] [--focus "<焦点>"]
-  node codex-companion.mjs rescue [--resume|--fresh] [--write] [--wait|--background] [--cd <dir>] [--model <m>] [--effort <level>] --prompt "<任务>"
+  node codex-companion.mjs rescue [--resume|--fresh] [--write] [--wait|--background] [--cd <dir>] [--model <m>] [--effort <level>] (--prompt-stdin | --prompt "<任务>")
   node codex-companion.mjs status [jobId] [--all] [--cd <dir>]
   node codex-companion.mjs result [jobId] [--cd <dir>]
   node codex-companion.mjs cancel <jobId> [--cd <dir>]
@@ -702,7 +683,7 @@ async function runSetup(opts) {
     return;
   }
   const env = buildEnv();
-  const codexBin = resolveCodexBin(env);
+  const codexBin = resolveCodexBin(env, repoRoot);
   const probe = codexBin ? probeCodex(codexBin, ['--version'], env) : {};
   const version = probe.output;
   const login = version ? probeCodex(codexBin, ['login', 'status'], env) : {};
@@ -713,6 +694,7 @@ async function runSetup(opts) {
   const authDetected = Boolean(authSource);
   const [major, minor] = process.versions.node.split('.').map(Number);
   const nodeOk = major > 18 || (major === 18 && minor >= 18);
+  const thread = getRepoState(repoRoot);
   const report = {
     ready: Boolean(nodeOk && version && authDetected),
     node: { version: process.version, supported: nodeOk, minimum: '18.18.0' },
@@ -725,7 +707,10 @@ async function runSetup(opts) {
       authDetected,
       authSource,
     },
-    repository: { ...repository, lastRescueThread: getRepoState(repoRoot) },
+    repository: {
+      ...repository,
+      lastRescueThread: thread ? { lastRescueThreadId: thread.lastRescueThreadId, updatedAt: thread.updatedAt } : null,
+    },
   };
 
   console.log(JSON.stringify(report, null, 2));
@@ -1010,6 +995,12 @@ async function prepareRunSpec(command, opts) {
   const isReview = command === 'review' || command === 'adversarial-review';
 
   if (isReview) {
+    // 索引或历史也可能包含凭据，仅从工作树副本中跳过文件不足以隔离。
+    const realHome = canonicalLocation(CODEX_HOME);
+    const homeEntry = path.join(canonicalLocation(path.dirname(CODEX_HOME)), path.basename(CODEX_HOME));
+    if ([CODEX_HOME, homeEntry, realHome].some((home) => isWithin(repoRoot, home) || isWithin(home, repoRoot))) {
+      throw new Error('审查仓库与 CODEX_HOME 路径重叠。请使用工作区外独立的 Codex 配置目录。');
+    }
     const gitCtx = await inspectGitReviewContext(repoRoot, opts.scope, opts.base);
     if (!gitCtx.isGitRepo) {
       console.error('错误: 审查目录必须位于 Git 工作区内');
@@ -1047,9 +1038,14 @@ async function prepareRunSpec(command, opts) {
     };
   }
 
-  // rescue 模式
-  if (!opts.prompt) {
-    console.error('错误: rescue 模式必须提供 --prompt "<任务描述>"');
+  // 从管道或重定向读取原文，保留多行内容和末尾换行。
+  if (opts.promptStdin) {
+    if (process.stdin.isTTY) throw new Error('--prompt-stdin 需要通过管道或文件重定向提供任务文本');
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) opts.prompt += chunk;
+  }
+  if (!opts.prompt.trim()) {
+    console.error('错误: rescue 模式必须提供非空任务文本，可使用 --prompt-stdin');
     process.exit(1);
   }
   let resumeThreadId = null;
@@ -1079,7 +1075,7 @@ async function prepareRunSpec(command, opts) {
 
 async function runForeground(spec) {
   const env = buildEnv();
-  const codexBin = resolveCodexBin(env) || 'codex';
+  const codexBin = resolveCodexBin(env, spec.repoRoot);
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-codex-companion-'));
   chmodSafe(tmpDir, PRIVATE_DIR_MODE);
   const outputFile = path.join(tmpDir, 'output.md');
@@ -1177,7 +1173,7 @@ async function runForeground(spec) {
 
     const threadId = threadParser.finish();
     if (spec.command === 'rescue' && threadId) {
-      saveRepoThread(spec.repoRoot, threadId, spec.prompt);
+      saveRepoThread(spec.repoRoot, threadId);
     }
 
     const rawOut = fs.existsSync(outputFile) ? fs.readFileSync(outputFile, 'utf8').trim() : '';
@@ -1278,7 +1274,7 @@ async function startBackground(spec) {
   const snapshotPath = path.join(jobDir, 'source');
   if (reviewSnapshot) {
     try {
-      await copyReviewTree(spec.cwd, snapshotPath, [fs.realpathSync(STATE_ROOT)]);
+      await copyReviewTree(spec.cwd, snapshotPath, [fs.realpathSync(CODEX_HOME)]);
     } catch (err) {
       fs.rmSync(jobDir, { recursive: true, force: true });
       console.error(`无法保存待审工作区快照: ${err.message}`);
@@ -1514,7 +1510,7 @@ function runWorker(jobDir) {
       if (threadId) {
         latest.threadId = threadId;
         if (latest.command === 'rescue') {
-          saveRepoThread(latest.repoRoot, threadId, prompt);
+          saveRepoThread(latest.repoRoot, threadId);
         }
       }
 
@@ -1655,8 +1651,8 @@ function runWorker(jobDir) {
   });
 
   const env = beforeSpawn.reviewSnapshot ? snapshotGitEnv(buildEnv()) : buildEnv();
-  const codexBin = resolveCodexBin(env) || 'codex';
   try {
+    const codexBin = resolveCodexBin(env, beforeSpawn.repoRoot);
     prompt = fs.readFileSync(promptPath, 'utf8');
     writeEvent = eventLogWriter(eventsPath);
     child = spawnCodex(codexBin, args, {

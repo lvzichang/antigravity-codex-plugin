@@ -35,6 +35,8 @@ agy plugin list --json
 
 工作区审查涉及已暂存、未暂存的改动，以及 Git 可见的未跟踪文件。项目使用本地凭据时，可先用 `git status --short --untracked-files=all` 查看范围，并在 Git 跟踪本地密钥文件前将其加入忽略规则。Codex 读取的内容可能会发送给你配置的模型服务。
 
+审查要求仓库与 `CODEX_HOME` 分别位于互不包含的目录中。后台快照将外部链接保存为目标路径文本。排障命令通过标准输入传递任务正文。
+
 插件将后台任务的提示词、事件日志、结果和线程记录保存在用户自己的 `CODEX_HOME`（默认 `~/.codex`）下，升级沿用 `antigravity-codex-companion/` 状态目录。这些文件可能包含源码或任务中的敏感文本。保存期限、清理方法、权限和命令参数见[工作流参考](references/workflows.md)。
 
 ## 开发与工作区调试
@@ -64,7 +66,7 @@ agy plugin validate --strict .
 
 安装后运行 `node tests/verify-install.mjs`，它通过宿主的插件列表核对 7 个技能，并使用安装目录里的脚本在临时 Git 项目中执行预检。回归测试使用临时用户状态和 CLI fixture，无需 Codex 账号或模型调用。GitHub Actions 在 Linux、macOS 和 Windows 执行回归，另在 Linux 上验证实际安装。
 
-运行入口是 `scripts/codex-companion.mjs`。辅助脚本包括 `codex-launch.mjs`、`event-log.mjs` 和 `review-snapshot.mjs`。回归用例位于 `tests/companion.test.mjs`，模拟 CLI 位于 `tests/fixtures/codex.cjs`。
+运行入口是 `scripts/codex-companion.mjs`。辅助脚本包括 `codex-launch.mjs`、`event-log.mjs`、`local-paths.mjs` 和 `review-snapshot.mjs`。回归用例位于 `tests/companion.test.mjs`，模拟 CLI 位于 `tests/fixtures/codex.cjs`。
 
 ## 许可证
 

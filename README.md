@@ -35,6 +35,8 @@ To review uncommitted changes while you keep working, run `/codex-review --backg
 
 Working-tree reviews cover staged changes, unstaged changes, and untracked files visible to Git. Check `git status --short --untracked-files=all` before reviewing a project that uses local credentials. Ignore local secret files before they are tracked. Codex can send the content it reads to your configured model provider.
 
+Reviews require the repository and `CODEX_HOME` to be in separate directories, with neither containing the other. Background snapshots store external links as target text. The rescue command passes the task through standard input.
+
 The plugin stores background job prompts, event logs, results, and thread records under `CODEX_HOME` (default `~/.codex`), in the existing `antigravity-codex-companion/` directory. These files can contain source code or sensitive text from a task. The workflow reference covers retention, cleanup, permissions, and command options. [Workflow reference (Chinese)](references/workflows.md)
 
 ## Develop and debug
@@ -64,7 +66,7 @@ agy plugin validate --strict .
 
 After installation, run `node tests/verify-install.mjs`. It checks that Antigravity lists all seven skills and runs the installed script against a temporary Git project. The regression suite uses temporary user state and a fixture CLI and runs without a Codex account or model calls. GitHub Actions runs it on Linux, macOS, and Windows and tests plugin installation on Linux.
 
-The entry point is `scripts/codex-companion.mjs`. It uses `codex-launch.mjs`, `event-log.mjs`, and `review-snapshot.mjs`. Regression tests live in `tests/companion.test.mjs` and use the fixture in `tests/fixtures/codex.cjs`.
+The entry point is `scripts/codex-companion.mjs`. It uses `codex-launch.mjs`, `event-log.mjs`, `local-paths.mjs`, and `review-snapshot.mjs`. Regression tests live in `tests/companion.test.mjs` and use the fixture in `tests/fixtures/codex.cjs`.
 
 ## License
 

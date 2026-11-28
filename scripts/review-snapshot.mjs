@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isWithin } from './local-paths.mjs';
 
 // 快照使用自己的 Git 索引；调用方的 GIT_DIR 等变量不能把命令重定向回原仓库。
 export function snapshotGitEnv(env) {
@@ -47,6 +48,17 @@ async function* visiblePaths(root, env) {
   }
 }
 
+// 只有在工作树内解析且没有中途回退的 POSIX 相对链接才保留为链接。
+// 其余按 Git 的 core.symlinks=false 约定存储原始目标字节，不读取目标文件。
+function canKeepLink(source, from, bytes) {
+  if (process.platform === 'win32') return false;
+  const target = bytes.toString('utf8');
+  const relative = target.replace(/^(?:\.\/)+/, '');
+  return Buffer.from(target).equals(bytes) && !path.isAbsolute(target) &&
+    path.normalize(relative) === relative && !relative.split('/').some((part) => part.toLowerCase() === '.git') &&
+    isWithin(source, path.resolve(path.dirname(from), target));
+}
+
 export async function copyReviewTree(source, dest, excluded = [], sourceEnv = process.env) {
   source = fs.realpathSync(source);
   const env = snapshotGitEnv(process.env);
@@ -84,6 +96,7 @@ export async function copyReviewTree(source, dest, excluded = [], sourceEnv = pr
     dirs.add(parent);
     return true;
   }
+  let hasTextLinks = false;
   for await (const name of visiblePaths(source, sourceEnv)) {
     if (!name || path.isAbsolute(name) || name.split('/').some((p) => p === '..' || p.toLowerCase() === '.git')) {
       throw new Error('Git 返回了无效的工作区路径');
@@ -95,11 +108,18 @@ export async function copyReviewTree(source, dest, excluded = [], sourceEnv = pr
     const stat = fs.lstatSync(from, { throwIfNoEntry: false });
     if (!stat) continue; // 已删除的暂存或工作区文件
     if (stat.isSymbolicLink()) {
-      if (!fs.lstatSync(to, { throwIfNoEntry: false })) fs.symlinkSync(fs.readlinkSync(from), to);
+      const target = fs.readlinkSync(from, { encoding: 'buffer' });
+      if (canKeepLink(source, from, target)) {
+        fs.symlinkSync(target, to);
+      } else {
+        fs.writeFileSync(to, target, { flag: 'wx', mode: 0o600 });
+        hasTextLinks = true;
+      }
     } else if (stat.isFile()) {
       fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
     } else if (stat.isDirectory() && fs.existsSync(path.join(from, '.git'))) {
       if (!fs.existsSync(path.join(to, '.git'))) await copyReviewTree(from, to, excluded, env);
     }
   }
+  if (hasTextLinks) git(dest, ['config', 'core.symlinks', 'false'], env);
 }

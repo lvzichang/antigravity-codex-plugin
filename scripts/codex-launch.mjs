@@ -1,5 +1,40 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isWithin } from './local-paths.mjs';
+
+// 仅检查明确的安装路径。Windows 的当前目录不参与自动发现。
+export function findWindowsCodex(env, repoRoot) {
+  function trustedFile(file) {
+    if (!path.isAbsolute(file) || isWithin(repoRoot, file)) return '';
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return '';
+    const real = fs.realpathSync.native(file);
+    return isWithin(repoRoot, real) ? '' : real;
+  }
+  function resolveEntry(file) {
+    const candidate = trustedFile(file);
+    if (!candidate) return '';
+    try {
+      const spec = buildCodexSpawnSpec(candidate, [], 'win32');
+      return trustedFile(spec.args.length ? spec.args[0] : spec.command);
+    } catch (err) {
+      if (err.code === 'UNSUPPORTED_CODEX_BIN') return '';
+      throw err;
+    }
+  }
+  function fullyQualified(file) {
+    return path.isAbsolute(file) && (process.platform !== 'win32' || path.parse(file).root.length > 1);
+  }
+  if (env.CODEX_BIN) return fullyQualified(env.CODEX_BIN) ? resolveEntry(env.CODEX_BIN) : '';
+  for (const raw of env.PATH.split(path.delimiter)) {
+    const dir = raw.replace(/^"(.*)"$/, '$1');
+    if (!fullyQualified(dir) || isWithin(repoRoot, dir)) continue;
+    for (const name of ['codex.exe', 'codex.cmd', 'codex.bat', 'codex.ps1']) {
+      const entry = resolveEntry(path.join(dir, name));
+      if (entry) return entry;
+    }
+  }
+  return '';
+}
 
 // Windows 只启动原生程序或已知的 JS 入口，参数始终通过 argv 传递。
 export function buildCodexSpawnSpec(codexBin, args, platform = process.platform) {

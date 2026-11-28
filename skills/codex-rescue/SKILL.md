@@ -41,9 +41,10 @@ metadata:
      [--wait|--background] \
      [--model <model>] \
      [--effort <none|minimal|low|medium|high|xhigh>] \
-     --prompt "<明确的任务或排查指令>"
+     --prompt-stdin
    ```
-   Markdown 列表可以作为一个带引号的参数传入。正文以选项名开头时使用 `--prompt=<值>`。
+   将任务原文作为 UTF-8 标准输入传给该进程，写完后关闭输入。多行 Markdown、引号和前导连字符可原样传入。
+   宿主仅提供 shell 时，用独立的文件写入工具在工作区外的用户私有临时目录写入提示，再将该文件重定向到标准输入，结束后清理。命令行和 shell 命令文本只包含参数与路径。避免把正文拼进参数、内联管道或 here-document。
    多步排障、高推理强度（`high`/`xhigh`）或涉及多文件改动的 `--write` 任务优先使用 `--background`。若沙盒阻止执行 `codex` 或访问外网，按上述核验与审批要求重试当前命令。
 4. **结果汇报与改动核对**：
    - 前台模式：呈现 Codex 的排查结论或修改说明；若启用了 `--write`，结束前运行 `git status` 与 `git diff --stat` 核对实际改动后再汇报。
