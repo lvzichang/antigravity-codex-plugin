@@ -32,6 +32,8 @@ codex login
 
 ### 2. Install
 
+**With `agy` CLI (recommended):**
+
 ```sh
 agy plugin install https://github.com/lvzichang/antigravity-codex-plugin
 ```
@@ -39,16 +41,13 @@ agy plugin install https://github.com/lvzichang/antigravity-codex-plugin
 - **Update:** Re-run the exact same `agy plugin install` command.
 - **Uninstall:** `agy plugin uninstall codex-companion`
 
-<details>
-<summary>Don't have the <code>agy</code> CLI? Install manually</summary>
+**Without `agy` CLI (manual install):**
 
 Clone directly into Antigravity's global plugins directory:
 
 ```sh
 git clone https://github.com/lvzichang/antigravity-codex-plugin ~/.gemini/config/plugins/codex-companion
 ```
-
-</details>
 
 ### 3. Verify in Antigravity
 

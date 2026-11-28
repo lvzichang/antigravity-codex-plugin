@@ -32,6 +32,8 @@ codex login
 
 ### 2. 一行安装
 
+**方式一：使用 `agy` CLI（推荐）**
+
 ```sh
 agy plugin install https://github.com/lvzichang/antigravity-codex-plugin
 ```
@@ -39,16 +41,13 @@ agy plugin install https://github.com/lvzichang/antigravity-codex-plugin
 - **更新插件**：重新运行上面同一条 `agy plugin install` 命令即可。
 - **卸载插件**：`agy plugin uninstall codex-companion`
 
-<details>
-<summary>没有安装 <code>agy</code> CLI？也可以手动安装</summary>
+**方式二：没有 `agy` CLI（手动安装）**
 
 直接克隆到 Antigravity 的全局插件目录：
 
 ```sh
 git clone https://github.com/lvzichang/antigravity-codex-plugin ~/.gemini/config/plugins/codex-companion
 ```
-
-</details>
 
 ### 3. 自检就绪状态
 
